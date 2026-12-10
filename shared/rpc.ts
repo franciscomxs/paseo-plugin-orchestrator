@@ -8,9 +8,12 @@ export const removeItemsRpc = defineRpc({
   output: z.object({ removed: z.number() }),
 });
 
-/** Checks the tracked pull requests of one agent on GitHub now. */
+/**
+ * Checks the pull requests of one agent on GitHub now. `workspaceIds` are the workspaces the agent
+ * created; the plugin looks up the pull request of each one's branch.
+ */
 export const refreshPrsRpc = defineRpc({
   name: "pull-requests.refresh",
-  input: z.object({ agentId: z.string().min(1) }),
+  input: z.object({ agentId: z.string().min(1), workspaceIds: z.array(z.string().min(1)).max(50).default([]) }),
   output: z.object({ checked: z.number() }),
 });

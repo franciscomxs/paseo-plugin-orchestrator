@@ -25,8 +25,8 @@ type Navigation = PluginWorkspacePanelProps["navigation"];
 /** Group key for workspaces without a branch; never equal to a real branch name. */
 const NO_BRANCH = "\u0000";
 
-/** Workspace statuses that mean a workspace is waiting on someone. */
-const STUCK = new Set(["needs_input", "failed", "attention"]);
+/** Workspace statuses that mean a workspace is waiting on someone ("attention" only means unread). */
+const STUCK = new Set(["needs_input", "failed"]);
 
 function statusColor(status: PrStatus | undefined, c: Colors) {
   switch (status) {
@@ -92,13 +92,13 @@ function Row({ theme, first, icon, title, subtitle, children }: { theme: PluginT
   );
 }
 
-/** "name · status age" of a workspace, highlighted when it waits on someone. */
-function WorkspaceLine({ theme, workspaceRef }: { theme: PluginTheme; workspaceRef: WorkspaceRef }) {
+/** "lead · status age" of a workspace, highlighted when it waits on someone. Lead defaults to its name. */
+function WorkspaceLine({ theme, workspaceRef, lead }: { theme: PluginTheme; workspaceRef: WorkspaceRef; lead?: string }) {
   const c = theme.colors;
   const workspace = useWorkspace(workspaceRef, (w) => ({ name: w.name, status: w.status, label: w.indicatorLabel, since: w.statusEnteredAt }));
   if (!workspace) return null;
   const color = workspace.status === "failed" ? c.statusDanger : STUCK.has(workspace.status) ? c.statusWarning : c.foregroundMuted;
-  const parts = [workspace.name, `${workspace.label ?? workspace.status} ${elapsed(workspace.since)}`.trim()];
+  const parts = [lead ?? workspace.name, `${workspace.label ?? workspace.status} ${elapsed(workspace.since)}`.trim()];
   return (
     <Text numberOfLines={1} style={{ fontSize: 11, color, marginTop: 2 }}>
       {parts.join(" · ")}
@@ -143,13 +143,14 @@ function PrRow({ theme, pr, first, workspace, navigation }: { theme: PluginTheme
 function WorkspaceRow({ theme, workspaceRef, first, navigation }: { theme: PluginTheme; workspaceRef: WorkspaceRef; first: boolean; navigation: Navigation }) {
   const { t } = useTranslation(messages);
   const c = theme.colors;
+  const name = useWorkspace(workspaceRef, (w) => w.name);
   return (
     <Row
       theme={theme}
       first={first}
       icon={{ name: "Minus", color: c.foregroundMuted }}
-      title={<Text style={{ color: c.foreground }}>{t("pr.noPrYet")}</Text>}
-      subtitle={<WorkspaceLine theme={theme} workspaceRef={workspaceRef} />}
+      title={<Text style={{ color: c.foreground }}>{name ?? ""}</Text>}
+      subtitle={<WorkspaceLine theme={theme} workspaceRef={workspaceRef} lead={t("pr.noPrYet")} />}
     >
       <Tag label={t("pr.workspace")} icon="PanelLeft" color={c.foreground} onPress={() => navigation?.openWorkspace({ workspaceId: workspaceRef.id })} />
     </Row>
@@ -157,8 +158,8 @@ function WorkspaceRow({ theme, workspaceRef, first, navigation }: { theme: Plugi
 }
 
 /**
- * The pinned list: one row per tracked pull request, with links to the PR and to the workspace that
- * implements it, then the orchestrator's workspaces that have no pull request yet.
+ * The pinned list: one row per pull request of the followed agent, with links to the PR and to the
+ * workspace that implements it, then the agent's workspaces that have no pull request yet.
  */
 export function PullRequests({
   theme,
@@ -175,9 +176,11 @@ export function PullRequests({
   const refreshPrs = useRpc(refreshPrsRpc);
   const raw = useAgent(agentRef ?? "", (a) => a.metadata[PRS_KEY]);
   const prs = readPrs(raw);
-  // The orchestrator's live workspaces, grouped by branch to link each PR to its workspace.
+  const agentId = agentRef?.id;
+  // The live workspaces the followed agent created (or, without a recorded creator, this workspace's
+  // children), grouped by branch to link each PR to its workspace.
   const byBranch = useWorkspaces({
-    where: (w) => w.parentWorkspace?.id === workspaceId && !w.archivingAt,
+    where: (w) => !w.archivingAt && (w.parentAgent && agentId ? w.parentAgent.id === agentId : w.parentWorkspace?.id === workspaceId),
     orderBy: ["createdAt", "asc"],
     groupBy: (w) => w.branch ?? NO_BRANCH,
   });
@@ -188,12 +191,13 @@ export function PullRequests({
   const linked = new Set(links.values());
   const withoutPr = children.filter((child) => !linked.has(child.id)).map((child) => child.ref);
   const c = theme.colors;
-  const agentId = agentRef?.id;
+  const workspaceIds = children.map((child) => child.id).join(",");
 
-  // Opening the tab checks right away, and re-arms the timer for this agent after a daemon restart.
+  // Checks right away when the tab opens or the agent's workspaces change; the server also finds the
+  // PR of each workspace's branch, and keeps checking on its timer, including after a daemon restart.
   useEffect(() => {
-    if (agentId) refreshPrs({ agentId }).catch(() => undefined);
-  }, [agentId]);
+    if (agentId) refreshPrs({ agentId, workspaceIds: workspaceIds ? workspaceIds.split(",") : [] }).catch(() => undefined);
+  }, [agentId, workspaceIds]);
 
   if (prs.length === 0 && withoutPr.length === 0) return null;
   return (

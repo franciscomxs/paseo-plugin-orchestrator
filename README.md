@@ -13,7 +13,9 @@ waiting for you, and the news worth reading. Nothing waits for hours unnoticed.
 ## What it does
 
 - **Orchestrator tab** in the Explorer, next to Files and Changes, with these sections:
-  - **Pull requests:** pinned at the top, one row per PR: a CI icon, the title, one colored status
+  - **Following:** which agent the tab shows: the agent in focus, or the most recently active one.
+  - **Pull requests:** pinned at the top, one row per PR of the workspaces that agent created, found
+    by each workspace's branch with no action from the agent: a CI icon, the title, one colored status
     (changes requested, unresolved comments, approved, open, draft, merged or closed) checked on
     GitHub by the plugin itself, and links to the PR and to the workspace that implements it. Under
     the title, the workspace's state, highlighted when it waits for permission or failed.
@@ -32,8 +34,9 @@ waiting for you, and the news worth reading. Nothing waits for hours unnoticed.
 
 1. You give the orchestrator a task. It plans the pull requests and opens one workspace per PR,
    each with an agent that implements it.
-2. When a PR opens, the orchestrator calls `orq_track_pr`. From then on the panel shows its review
-   and CI status, refreshed by the plugin every few minutes.
+2. When a PR opens from a workspace's branch, the panel finds it by itself and shows its review and
+   CI status, refreshed every few minutes. A PR with no workspace of its own can be added with
+   `orq_track_pr`.
 3. When a review comment, a conflict or a plan change needs your call, the orchestrator pins it
    with `orq_request_decision`: context, options with trade-offs, and its recommendation. You
    answer from the panel.
@@ -72,7 +75,6 @@ The client code runs on desktop, web, iOS and Android.
    > Whenever you need a decision from me, use `orq_request_decision` with the context, the options
    > with their trade-offs, and your recommendation. Post relevant news with `orq_post_update`,
    > never routine checks. When I answer in chat instead of the panel, call `orq_resolve`.
-   > Right after opening a pull request, call `orq_track_pr` with its URL.
 
 Agents that were already open pick up the tools the next time Paseo reopens them, which happens
 before their next prompt.
@@ -122,9 +124,12 @@ offering answer buttons, even if removing it fails.
   tools, the panel and the GitHub checks never overwrite each other.
 - Your answers are sent to the orchestrator agent as chat messages, and from there to its provider,
   like anything else you type to it.
-- The only network calls are the pull request checks: the daemon runs `gh api graphql` with your
-  `gh` login, reading title, state, draft flag, review decision, review threads and the CI rollup
-  of each tracked PR. Nothing else leaves the machine.
+- The only network calls go to GitHub: the daemon runs `gh api graphql` with your `gh` login to
+  find the pull request of each workspace's branch (from the workspace's git remote) and to read
+  title, state, draft flag, reviews, review threads and the CI rollup of each PR. Nothing else
+  leaves the machine.
+- To recognize the agent in focus, the plugin stores each orchestrator agent's own id in its
+  metadata, under `orchestrator.agentId`.
 
 ## Known limitations
 
@@ -135,9 +140,9 @@ offering answer buttons, even if removing it fails.
 - Automatic pull request checks cover agents the plugin has seen since the daemon started (an
   orchestrator agent opening, a PR tool call, or the tab opening). After a daemon restart, statuses
   resume once the orchestrator is used again or you open the tab.
-- With several agents in one orchestrator workspace, the tab follows the agent in focus. Paseo does
-  not give plugins the focused agent's id, so the plugin recognizes it by its metadata; when no
-  agent of the workspace is in focus, it shows the most recently active one with content.
+- With several agents in one orchestrator workspace, the tab follows the agent in focus and lists
+  only the workspaces that agent created. An agent opened before the plugin was installed is
+  recognized once Paseo reopens it, which happens before its next prompt.
 - Comments count unresolved review threads (up to 100 per PR); plain conversation comments are not
   counted. Without required reviews, approval and changes requested come from each reviewer's
   latest review.

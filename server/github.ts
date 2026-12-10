@@ -60,6 +60,30 @@ export async function fetchPullRequest(ref: PrRef, run: RunCommand = runGh): Pro
   return toSnapshot(pr);
 }
 
+const FIND_QUERY = `query($owner: String!, $name: String!, $branch: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(headRefName: $branch, first: 1, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { number } }
+  }
+}`;
+
+/** The number of the newest pull request opened from `branch`, in any state, or null. */
+export async function findPullRequest(repo: Pick<PrRef, "owner" | "repo">, branch: string, run: RunCommand = runGh): Promise<number | null> {
+  const { stdout } = await run("gh", [
+    "api",
+    "graphql",
+    "-f",
+    `query=${FIND_QUERY}`,
+    "-f",
+    `owner=${repo.owner}`,
+    "-f",
+    `name=${repo.repo}`,
+    "-f",
+    `branch=${branch}`,
+  ]);
+  const parsed = JSON.parse(stdout) as { data?: { repository?: { pullRequests?: { nodes?: { number: number }[] } } | null } };
+  return parsed.data?.repository?.pullRequests?.nodes?.[0]?.number ?? null;
+}
+
 /** Collapses GitHub's fields into the one status the panel shows, most urgent first. */
 export function toSnapshot(pr: RawPullRequest): PrSnapshot {
   const unresolvedComments = pr.reviewThreads.nodes.filter((thread) => !thread.isResolved).length;

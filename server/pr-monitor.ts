@@ -1,17 +1,25 @@
-import type { TrackedPr } from "../shared/pull-requests";
-import { fetchPullRequest, type PrSnapshot } from "./github";
+import { addDiscovered, parseRemote, prId, prUrl, type TrackedPr } from "../shared/pull-requests";
+import { fetchPullRequest, findPullRequest, type PrSnapshot } from "./github";
 import type { ListStore, Paseo } from "./list-store";
 
-type Fetch = typeof fetchPullRequest;
+/** The GitHub calls the monitor makes; tests pass fakes. */
+export interface GitHub {
+  fetch: typeof fetchPullRequest;
+  find: (repo: Parameters<typeof findPullRequest>[0], branch: string) => Promise<number | null>;
+}
+
+const gh: GitHub = { fetch: (ref) => fetchPullRequest(ref), find: (repo, branch) => findPullRequest(repo, branch) };
 
 /**
- * Keeps the status of tracked pull requests current by asking GitHub on a timer.
+ * Keeps the status of tracked pull requests current by asking GitHub on a timer, and finds the pull
+ * request of each workspace the agent created, by the workspace's branch.
  *
  * It only knows agents it has seen (an orchestrator agent opening, or one of its PR tools
  * running), which covers every agent that can have tracked pull requests.
  */
 export class PrMonitor {
-  private readonly agents = new Set<string>();
+  /** Agent → the workspaces it created, as last reported by the panel. */
+  private readonly agents = new Map<string, readonly string[]>();
   // ponytail: the timer needs a Paseo client and the server context exposes none, so it reuses the
   // one from the latest hook or tool call. Move to a process-wide client if the SDK adds one.
   private paseo: Paseo | null = null;
@@ -21,12 +29,12 @@ export class PrMonitor {
 
   constructor(
     private readonly store: ListStore<TrackedPr>,
-    private readonly fetch: Fetch = fetchPullRequest,
+    private readonly github: GitHub = gh,
   ) {}
 
-  watch(paseo: Paseo, agentId: string) {
+  watch(paseo: Paseo, agentId: string, workspaceIds?: readonly string[]) {
     this.paseo = paseo;
-    this.agents.add(agentId);
+    if (workspaceIds || !this.agents.has(agentId)) this.agents.set(agentId, workspaceIds ?? []);
   }
 
   /** Checks every tracked pull request of one agent; returns how many were checked. */
@@ -41,6 +49,7 @@ export class PrMonitor {
   }
 
   private async checkAll(paseo: Paseo, agentId: string): Promise<number> {
+    await this.discover(paseo, agentId);
     const tracked = await this.store.list(paseo, agentId);
     const results = new Map(await Promise.all(tracked.map(async (pr) => [pr.id, await this.check(pr)] as const)));
     // Merge by id, so a PR tracked or untracked while GitHub answered is kept as it is now.
@@ -67,7 +76,7 @@ export class PrMonitor {
   private async refreshAll() {
     const paseo = this.paseo;
     if (!paseo) return;
-    for (const agentId of this.agents) {
+    for (const agentId of this.agents.keys()) {
       try {
         await this.refresh(paseo, agentId);
       } catch (error) {
@@ -76,9 +85,37 @@ export class PrMonitor {
     }
   }
 
+  /** Tracks the pull request of each workspace not yet linked to one. */
+  private async discover(paseo: Paseo, agentId: string) {
+    const workspaceIds = this.agents.get(agentId) ?? [];
+    if (workspaceIds.length === 0) return;
+    const tracked = await this.store.list(paseo, agentId);
+    const linked = new Set(tracked.flatMap((pr) => (pr.workspaceId ? [pr.workspaceId] : [])));
+    const found = await Promise.all(workspaceIds.filter((id) => !linked.has(id)).map((id) => this.findFor(paseo, id)));
+    const prs = found.flatMap((pr) => (pr ? [pr] : []));
+    if (prs.length > 0) await this.store.mutate(paseo, agentId, (current) => ({ entries: addDiscovered(current, prs), result: null }));
+  }
+
+  private async findFor(paseo: Paseo, workspaceId: string): Promise<TrackedPr | null> {
+    try {
+      const workspace = await paseo.workspaces.ref(workspaceId).refresh();
+      if (!workspace || workspace.archivingAt) return null;
+      const branch = workspace.gitRuntime?.currentBranch;
+      const repo = parseRemote(workspace.gitRuntime?.remoteUrl);
+      if (!branch || !repo) return null;
+      const number = await this.github.find(repo, branch);
+      if (!number) return null;
+      const ref = { ...repo, number };
+      return { id: prId(ref), url: prUrl(ref), ...ref, workspaceId };
+    } catch (error) {
+      console.error(`[orchestrator] pull request lookup failed for workspace ${workspaceId}:`, error);
+      return null;
+    }
+  }
+
   private async check(pr: TrackedPr): Promise<PrSnapshot | Error> {
     try {
-      return await this.fetch(pr);
+      return await this.github.fetch(pr);
     } catch (error) {
       return error instanceof Error ? error : new Error(String(error));
     }

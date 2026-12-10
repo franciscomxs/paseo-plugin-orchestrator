@@ -3,8 +3,8 @@ import { test } from "node:test";
 import type { AgentToolContext, AgentToolDefinition } from "@getpaseo/plugin/server";
 import { ITEMS_KEY, MAX_DECISIONS, MAX_UPDATES, answerMessage, readItems, type Decision, type Item, type Update } from "../shared/items";
 import { compilePatterns, invalidPatterns, isOrchestratorWorkspace, isStillWorkingNotice } from "../shared/settings";
-import { PRS_KEY, linkWorkspaces, parsePrRef, readPrs, type TrackedPr } from "../shared/pull-requests";
-import { fetchPullRequest, toSnapshot, type RawPullRequest } from "../server/github";
+import { PRS_KEY, addDiscovered, linkWorkspaces, parsePrRef, parseRemote, readPrs, type TrackedPr } from "../shared/pull-requests";
+import { fetchPullRequest, findPullRequest, toSnapshot, type RawPullRequest } from "../server/github";
 import { appendUpdate, createItemTools, validateDecision } from "../server/item-tools";
 import { ListStore, type Paseo } from "../server/list-store";
 import { PrMonitor, applyCheck } from "../server/pr-monitor";
@@ -210,10 +210,10 @@ test("a refresh keeps pull requests untracked or tracked while GitHub answered",
   const store = new ListStore<TrackedPr>(PRS_KEY, readPrs);
   let release = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
-  const monitor = new PrMonitor(store, async () => {
+  const monitor = new PrMonitor(store, { find: async () => null, fetch: async () => {
     await gate;
     return toSnapshot(rawPr());
-  });
+  } });
   const refreshing = monitor.refresh(paseo, "a");
   await tick();
   await store.remove(paseo, "a", ["acme/api#1"]);
@@ -232,7 +232,7 @@ test("a refresh keeps pull requests untracked or tracked while GitHub answered",
 test("orq_track_pr refuses non-PR input and does not track twice", async () => {
   const { paseo, prs } = fakePaseo([], PRS_KEY);
   const store = new ListStore<TrackedPr>(PRS_KEY, readPrs);
-  const [track] = createPrTools(store, new PrMonitor(store, async () => toSnapshot(rawPr())));
+  const [track] = createPrTools(store, new PrMonitor(store, { fetch: async () => toSnapshot(rawPr()), find: async () => null }));
   assert.equal((await runTool(track, { pr: "not a pr" }, paseo)).isError, true);
   assert.notEqual((await runTool(track, { pr: "acme/api#7" }, paseo)).isError, true);
   await runTool(track, { pr: "https://github.com/acme/api/pull/7" }, paseo);
@@ -270,12 +270,41 @@ test("refreshes of one agent run in order, so a slow early answer cannot overwri
     { delay: 20, snapshot: toSnapshot(rawPr()) },
     { delay: 1, snapshot: toSnapshot(rawPr({ reviewDecision: "APPROVED" })) },
   ];
-  const monitor = new PrMonitor(store, async () => {
+  const monitor = new PrMonitor(store, { find: async () => null, fetch: async () => {
     const answer = answers.shift();
     assert.ok(answer);
     await new Promise((resolve) => setTimeout(resolve, answer.delay));
     return answer.snapshot;
-  });
+  } });
   await Promise.all([monitor.refresh(paseo, "a"), monitor.refresh(paseo, "a")]);
   assert.equal(prs()[0]?.status, "approved");
+});
+
+test("git remotes map to GitHub repositories; other hosts do not", () => {
+  const repo = { owner: "acme", repo: "api" };
+  assert.deepEqual(parseRemote("git@github.com:acme/api.git"), repo);
+  assert.deepEqual(parseRemote("https://github.com/acme/api"), repo);
+  assert.deepEqual(parseRemote("ssh://git@github.com/acme/api.git"), repo);
+  assert.deepEqual(parseRemote("https://github.com/acme/my.repo.git"), { owner: "acme", repo: "my.repo" });
+  assert.equal(parseRemote("git@gitlab.com:acme/api.git"), null);
+  assert.equal(parseRemote(null), null);
+});
+
+test("PRs found on workspace branches link to tracked ones or are appended", () => {
+  const found = { ...tracked(7), workspaceId: "w7" };
+  assert.deepEqual(addDiscovered([tracked(7)], [found])?.[0]?.workspaceId, "w7");
+  assert.equal(addDiscovered([{ ...tracked(7), workspaceId: "w1" }], [found]), null);
+  assert.deepEqual(addDiscovered([], [found])?.map((pr) => pr.id), ["acme/api#7"]);
+});
+
+test("findPullRequest asks for the newest PR of the branch and returns null when there is none", async () => {
+  let args: string[] = [];
+  const one = async (_: string, received: string[]) => {
+    args = received;
+    return { stdout: JSON.stringify({ data: { repository: { pullRequests: { nodes: [{ number: 12 }] } } } }) };
+  };
+  assert.equal(await findPullRequest({ owner: "acme", repo: "api" }, "feat/x", one), 12);
+  assert.deepEqual(args.slice(-2), ["-f", "branch=feat/x"]);
+  const none = async () => ({ stdout: JSON.stringify({ data: { repository: { pullRequests: { nodes: [] } } } }) });
+  assert.equal(await findPullRequest({ owner: "acme", repo: "api" }, "feat/x", none), null);
 });

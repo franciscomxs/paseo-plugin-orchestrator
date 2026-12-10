@@ -2,6 +2,8 @@ import { z } from "zod";
 
 /** Agent metadata key that holds the open panel items of one orchestrator agent. */
 export const ITEMS_KEY = "orchestrator.items";
+/** Agent metadata key holding the agent's own id, so the panel can tell which agent is in focus. */
+export const AGENT_ID_KEY = "orchestrator.agentId";
 
 /** Most recent updates kept per agent; older ones are dropped. */
 export const MAX_UPDATES = 30;

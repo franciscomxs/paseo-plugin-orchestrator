@@ -14,7 +14,7 @@ import {
 import { ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { ITEMS_KEY, answerMessage, readItems, type Decision } from "../shared/items";
+import { AGENT_ID_KEY, ITEMS_KEY, answerMessage, readItems, type Decision } from "../shared/items";
 import { PRS_KEY } from "../shared/pull-requests";
 import { removeItemsRpc } from "../shared/rpc";
 import { defaultSettings, isOrchestratorWorkspace, settingsDefinition } from "../shared/settings";
@@ -103,17 +103,29 @@ const hasContent = (metadata: Readonly<Record<string, unknown>>) => hasItems(met
 
 /**
  * The agent the tab follows: the one in focus when it belongs to this workspace, otherwise the
- * workspace's most recently active agent with decisions, updates or pull requests.
+ * workspace's most recently active agent with decisions, updates or pull requests, or any agent.
  */
-function useShownAgent(workspaceId: string, active: boolean): AgentRef | undefined {
-  // ponytail: Paseo exposes the focused composer but not its agent id, so the agent is found by its
-  // metadata, which holds this plugin's unique item and PR ids. Use an agent id once the SDK adds one.
+function useShownAgent(workspaceId: string, active: boolean): { agent: AgentRef | undefined; focused: boolean } {
+  // Paseo exposes the focused composer but not its agent id; the plugin stores the id in the metadata
+  // of every orchestrator agent when it opens, and reads it back here.
   const focused = useComposers({ focused: true }).find((composer) => composer.context === "agent");
-  const focusedKey = focused ? JSON.stringify(focused.agent.metadata) : null;
+  const focusedId = focused?.agent.metadata[AGENT_ID_KEY];
   const inWorkspace = (a: { workspaceId: string; background: boolean }) => active && a.workspaceId === workspaceId && !a.background;
-  const [match] = useAgents({ where: (a) => inWorkspace(a) && focusedKey !== null && JSON.stringify(a.metadata) === focusedKey });
+  const [match] = useAgents({ where: (a) => inWorkspace(a) && typeof focusedId === "string" && a.id === focusedId });
   const [latest] = useAgents({ where: (a) => inWorkspace(a) && hasContent(a.metadata), orderBy: ["lastActivityAt", "desc"] });
-  return match ?? latest;
+  const [any] = useAgents({ where: inWorkspace, orderBy: ["lastActivityAt", "desc"] });
+  return match ? { agent: match, focused: true } : { agent: latest ?? any, focused: false };
+}
+
+/** "Following <agent>" under the workspace name, so it is clear whose content the tab shows. */
+function Following({ theme, agentRef, focused }: { theme: PluginTheme; agentRef: AgentRef; focused: boolean }) {
+  const { t } = useTranslation(messages);
+  const title = useAgent(agentRef, (a) => a.title ?? a.id.slice(0, 8));
+  return (
+    <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, marginTop: -8, marginBottom: 14 }}>
+      {t(focused ? "followingFocused" : "followingLatest", { agent: title ?? "" })}
+    </Text>
+  );
 }
 
 /** The "Orchestrator" Explorer tab. Shows content only in orchestrator workspaces. */
@@ -125,7 +137,7 @@ export function OrchestratorPanel({ theme, workspaceId, navigation }: PluginWork
   const name = useWorkspace(workspaceId, (w) => w.name);
   const active = isOrchestratorWorkspace(name, workspacePrefix);
 
-  const agent = useShownAgent(workspaceId, active);
+  const { agent, focused } = useShownAgent(workspaceId, active);
   const c = theme.colors;
 
   if (settings.status === "loading" || settings.status === "error") {
@@ -148,6 +160,7 @@ export function OrchestratorPanel({ theme, workspaceId, navigation }: PluginWork
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} contentContainerStyle={{ padding: 16 }}>
       <Text style={{ color: c.foreground, fontWeight: "700", fontSize: 15, marginBottom: 14 }}>{name}</Text>
+      {agent ? <Following theme={theme} agentRef={agent} focused={focused} /> : null}
       <PullRequests key={agent?.key} theme={theme} agentRef={agent} workspaceId={workspaceId} navigation={navigation} />
       {agent ? <AgentItems key={agent.key} theme={theme} agentRef={agent} /> : <AgentItemsEmpty theme={theme} />}
     </ScrollView>

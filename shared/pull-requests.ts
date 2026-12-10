@@ -51,6 +51,38 @@ export function parsePrRef(input: string): PrRef | null {
   return owner && repo && number && Number(number) <= MAX_NUMBER ? { owner, repo, number: Number(number) } : null;
 }
 
+const REMOTE_PATTERN = new RegExp(`^(?:https://|ssh://git@|git@)github\\.com[/:](${NAME})/(${NAME}?)(?:\\.git)?/?$`);
+
+/** The GitHub repository of a git remote URL (HTTPS or SSH), or null for any other host. */
+export function parseRemote(url: string | null | undefined): Pick<PrRef, "owner" | "repo"> | null {
+  const match = url ? REMOTE_PATTERN.exec(url.trim()) : null;
+  const [, owner, repo] = match ?? [];
+  return owner && repo ? { owner, repo } : null;
+}
+
+/**
+ * Adds pull requests found on workspace branches: links the workspace to one already tracked,
+ * or appends it while there is room.
+ */
+export function addDiscovered(current: readonly TrackedPr[], found: readonly TrackedPr[]): TrackedPr[] | null {
+  let changed = false;
+  const next = [...current];
+  for (const pr of found) {
+    const index = next.findIndex((entry) => entry.id === pr.id);
+    const existing = next[index];
+    if (existing) {
+      if (!existing.workspaceId) {
+        next[index] = { ...existing, workspaceId: pr.workspaceId };
+        changed = true;
+      }
+    } else if (next.length < MAX_TRACKED_PRS) {
+      next.push(pr);
+      changed = true;
+    }
+  }
+  return changed ? next : null;
+}
+
 export const prId = ({ owner, repo, number }: PrRef) => `${owner}/${repo}#${number}`;
 export const prUrl = ({ owner, repo, number }: PrRef) => `https://github.com/${owner}/${repo}/pull/${number}`;
 
