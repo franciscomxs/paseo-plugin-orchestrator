@@ -6,12 +6,9 @@ import { Text, View } from "react-native";
 import type { Decision } from "../shared/items";
 import { elapsed } from "./format";
 import { messages } from "./i18n";
-import { Button, Card, Link, Muted } from "./ui";
+import { Button, Card, Muted } from "./ui";
 
-/**
- * One pending decision: compact by default (question, recommendation, answer buttons), with the
- * context and each option's details and trade-offs behind "Show details".
- */
+/** One pending decision, fully open: context, options with details and trade-offs, recommendation, answers. */
 export function DecisionCard({
   theme,
   decision,
@@ -25,7 +22,6 @@ export function DecisionCard({
   const { t } = useTranslation(messages);
   const c = theme.colors;
   const [draft, setDraft] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   // After a delivered answer, never offer to answer again, even if removing the card failed.
   const [sent, setSent] = useState(false);
@@ -45,34 +41,29 @@ export function DecisionCard({
     <Card theme={theme} warn>
       <Text style={{ color: c.foreground, fontWeight: "600" }}>{decision.question}</Text>
       <Muted theme={theme}>{[decision.scope, t("waitingFor", { age: elapsed(decision.createdAt) })].filter(Boolean).join(" · ")}</Muted>
-      <Text style={{ color: c.foreground, fontSize: 13, marginTop: 4 }}>
+      <Label theme={theme}>{t("context")}</Label>
+      <Text style={{ color: c.foreground, fontSize: 13, lineHeight: 19 }}>{decision.context}</Text>
+      <Label theme={theme}>{t("options")}</Label>
+      <View style={{ gap: 6 }}>
+        {decision.options.map((option) => {
+          const isRecommended = option.label === recommended;
+          return (
+            <View
+              key={option.label}
+              style={{ borderWidth: 1, borderColor: isRecommended ? c.accent : c.border, borderRadius: 8, padding: 8, gap: 2 }}
+            >
+              <Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>
+                {isRecommended ? `★ ${option.label}` : option.label}
+              </Text>
+              <Text style={{ color: c.foreground, fontSize: 13 }}>{option.details}</Text>
+              <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{t("tradeoffs", { text: option.tradeoffs })}</Text>
+            </View>
+          );
+        })}
+      </View>
+      <Text style={{ color: c.foreground, fontSize: 13, marginVertical: 8 }}>
         <Text style={{ color: c.statusWarning }}>★ {t("recommend", { option: recommended })}</Text> {decision.recommendation.reason}
       </Text>
-
-      {open ? (
-        <View style={{ gap: 8, marginTop: 6 }}>
-          <View>
-            <Muted theme={theme}>{t("context")}</Muted>
-            <Text style={{ color: c.foreground, fontSize: 13 }}>{decision.context}</Text>
-          </View>
-          {decision.options.map((option) => {
-            const isRecommended = option.label === recommended;
-            return (
-              <View
-                key={option.label}
-                style={{ borderLeftWidth: 2, borderLeftColor: isRecommended ? c.statusWarning : c.border, paddingLeft: 8 }}
-              >
-                <Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>
-                  {isRecommended ? `★ ${option.label}` : option.label}
-                </Text>
-                <Text style={{ color: c.foreground, fontSize: 13 }}>{option.details}</Text>
-                <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{t("tradeoffs", { text: option.tradeoffs })}</Text>
-              </View>
-            );
-          })}
-        </View>
-      ) : null}
-      <Link theme={theme} label={open ? t("hideDetails") : t("showDetails")} onPress={() => setOpen(!open)} />
 
       {sent ? (
         <Muted theme={theme}>{t("answerSent")}</Muted>
@@ -108,5 +99,13 @@ export function DecisionCard({
         </View>
       )}
     </Card>
+  );
+}
+
+function Label({ theme, children }: { theme: PluginTheme; children: string }) {
+  return (
+    <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, letterSpacing: 0.5, textTransform: "uppercase", marginTop: 10, marginBottom: 4 }}>
+      {children}
+    </Text>
   );
 }

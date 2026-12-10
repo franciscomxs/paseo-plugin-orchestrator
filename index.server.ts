@@ -1,33 +1,61 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { removeItemsRpc } from "./shared/rpc";
+import { ITEMS_KEY, readItems, type Item } from "./shared/items";
+import { PRS_KEY, readPrs, type TrackedPr } from "./shared/pull-requests";
+import { refreshPrsRpc, removeItemsRpc } from "./shared/rpc";
 import { defaultSettings, isOrchestratorWorkspace, settingsDefinition } from "./shared/settings";
-import { ItemStore } from "./server/store";
-import { createAgentTools } from "./server/tools";
+import { createItemTools } from "./server/item-tools";
+import { ListStore } from "./server/list-store";
+import { PrMonitor } from "./server/pr-monitor";
+import { createPrTools } from "./server/pr-tools";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(settingsDefinition);
-  const store = new ItemStore();
-  const tools = createAgentTools(store);
+  const items = new ListStore<Item>(ITEMS_KEY, readItems);
+  const prs = new ListStore<TrackedPr>(PRS_KEY, readPrs);
+  const monitor = new PrMonitor(prs);
+  const tools = [...createItemTools(items), ...createPrTools(prs, monitor)];
+
+  const current = async () => {
+    const read = await settings.read();
+    return read.status === "ready" ? read.values : defaultSettings;
+  };
+  let stopped = false;
+  current()
+    .then((values) => {
+      if (!stopped) monitor.schedule(values.prRefreshMinutes);
+    })
+    .catch((error) => console.error("[orchestrator] could not read settings:", error));
+  const unsubscribe = settings.subscribe((state) => {
+    if (state.status === "ready") monitor.schedule(state.values.prRefreshMinutes);
+  });
 
   server.handle(removeItemsRpc, async ({ agentId, ids }, { paseo }) => ({
-    removed: await store.remove(paseo, agentId, ids),
+    removed: await items.remove(paseo, agentId, ids),
   }));
+  server.handle(refreshPrsRpc, async ({ agentId }, { paseo }) => {
+    monitor.watch(paseo, agentId);
+    return { checked: await monitor.refresh(paseo, agentId) };
+  });
 
   // Agents in orchestrator workspaces get the panel tools. Any failure here only skips the tools:
   // this hook runs for every agent that opens, and a throw would block the open.
   server.addHook("agent.open.before", async ({ request }, { paseo }) => {
     if (request.background || !request.workspaceId) return undefined;
     try {
-      const current = await settings.read();
-      const { workspacePrefix } = current.status === "ready" ? current.values : defaultSettings;
+      const { workspacePrefix } = await current();
       const workspace = await paseo.workspaces.ref(request.workspaceId).refresh();
       if (!isOrchestratorWorkspace(workspace?.name, workspacePrefix)) return undefined;
-      return { ...request, tools: [...(request.tools ?? []), ...tools] };
+      monitor.watch(paseo, request.agentId);
+      return { ...request, tools: [...request.tools, ...tools] };
     } catch (error) {
       console.error("[orchestrator] skipped panel tools:", error);
       return undefined;
     }
   });
 
-  return () => {};
+  return () => {
+    stopped = true;
+    unsubscribe();
+    monitor.stop();
+  };
 }

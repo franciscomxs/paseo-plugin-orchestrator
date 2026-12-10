@@ -12,6 +12,8 @@ export const settingsDefinition = defineSettings({
     hideStillWorkingNotices: z.boolean().default(true),
     /** Regular expressions; assistant messages matching any of them are hidden. */
     hiddenMessagePatterns: z.array(z.string()).default([]),
+    /** Minutes between GitHub checks of tracked pull requests; 0 turns checks off. */
+    prRefreshMinutes: z.number().int().min(0).max(1440).default(5),
   }),
 });
 

@@ -10,7 +10,7 @@ import {
   type Item,
   type Update,
 } from "../shared/items";
-import type { ItemStore } from "./store";
+import type { ListStore } from "./list-store";
 
 /** Short, readable id; the timestamp part keeps it unique within one agent. */
 const newId = (prefix: "d" | "u") =>
@@ -39,7 +39,7 @@ export function appendUpdate(items: Item[], update: Update): Item[] {
   return [...items.filter((item) => !dropped.has(item.id)), update];
 }
 
-export function createAgentTools(store: ItemStore) {
+export function createItemTools(store: ListStore<Item>) {
   const requestDecision = defineAgentTool({
     name: "orq_request_decision",
     title: "Request a decision from the user",
@@ -61,7 +61,7 @@ export function createAgentTools(store: ItemStore) {
       const decision: Decision = { id: newId("d"), kind: "decision", ...input, createdAt: new Date().toISOString() };
       const added = await store.mutate(paseo, agent.id, (items) => {
         const open = items.filter((item) => item.kind === "decision").length;
-        return open >= MAX_DECISIONS ? { items: null, result: false } : { items: [...items, decision], result: true };
+        return open >= MAX_DECISIONS ? { entries: null, result: false } : { entries: [...items, decision], result: true };
       });
       if (!added) return { text: `Too many open decisions (${MAX_DECISIONS}). Resolve some with orq_resolve first.`, isError: true };
       return { text: `Decision ${decision.id} pinned to the panel. The answer will arrive as "${answerPrefix(decision.id)} ...".` };
@@ -80,7 +80,7 @@ export function createAgentTools(store: ItemStore) {
     }),
     async execute(input, { agent, paseo }) {
       const update: Update = { id: newId("u"), kind: "update", ...input, createdAt: new Date().toISOString() };
-      await store.mutate(paseo, agent.id, (items) => ({ items: appendUpdate(items, update), result: null }));
+      await store.mutate(paseo, agent.id, (items) => ({ entries: appendUpdate(items, update), result: null }));
       return { text: `Update ${update.id} posted.` };
     },
   });
@@ -93,8 +93,8 @@ export function createAgentTools(store: ItemStore) {
     async execute({ id }, { agent, paseo }) {
       return store.mutate<AgentToolResult>(paseo, agent.id, (items) => {
         const rest = items.filter((item) => item.id !== id);
-        if (rest.length < items.length) return { items: rest, result: { text: `Item ${id} resolved.` } };
-        return { items: null, result: { text: `Item ${id} not found. Open items:\n${listItems(items)}`, isError: true } };
+        if (rest.length < items.length) return { entries: rest, result: { text: `Item ${id} resolved.` } };
+        return { entries: null, result: { text: `Item ${id} not found. Open items:\n${listItems(items)}`, isError: true } };
       });
     },
   });

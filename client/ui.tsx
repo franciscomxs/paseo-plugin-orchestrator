@@ -38,14 +38,6 @@ export function Button({
   );
 }
 
-export function Link({ theme, label, onPress }: { theme: PluginTheme; label: string; onPress(): void }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={{ alignSelf: "flex-start", marginTop: 4 }}>
-      <Text style={{ color: theme.colors.accent, fontSize: 12 }}>{label}</Text>
-    </Pressable>
-  );
-}
-
 export function Section({ theme, title, warn, children }: { theme: PluginTheme; title: string; warn?: boolean; children: ReactNode }) {
   const c = theme.colors;
   return (

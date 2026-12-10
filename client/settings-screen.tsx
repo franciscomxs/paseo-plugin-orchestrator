@@ -13,6 +13,9 @@ import { Platform, Text, View } from "react-native";
 import { invalidPatterns, settingsDefinition, type Settings } from "../shared/settings";
 import { messages } from "./i18n";
 
+/** Digits only, clamped to the schema's 0–1440 range; anything else counts as 0 (off). */
+const toMinutes = (text: string) => Math.min(1440, Number.parseInt(text.replace(/\D/g, ""), 10) || 0);
+
 const toLines = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);
 
 export function createSettingsScreen(onSaved: (settings: Settings) => void) {
@@ -96,6 +99,17 @@ export function createSettingsScreen(onSaved: (settings: Settings) => void) {
                 }}
               />
             </SettingsRow>
+          </SettingsCard>
+        </SettingsSection>
+        <SettingsSection title={t("settings.pullRequests")}>
+          <SettingsCard>
+            <SettingsInput
+              label={t("settings.prRefresh")}
+              hint={t("settings.prRefreshHint")}
+              initialValue={String(values.prRefreshMinutes)}
+              disabled={locked}
+              onChangeText={(text) => edit({ prRefreshMinutes: toMinutes(text) })}
+            />
           </SettingsCard>
         </SettingsSection>
         <SettingsCard>

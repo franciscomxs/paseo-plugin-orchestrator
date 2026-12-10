@@ -2,31 +2,28 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import {
   type AgentRef,
   type PluginWorkspacePanelProps,
-  type WorkspaceRef,
   useAgent,
   useAgents,
+  useComposers,
   usePaseo,
   useRpc,
   useSettings,
   useTranslation,
   useWorkspace,
-  useWorkspaces,
 } from "@getpaseo/plugin/client";
 import { ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ITEMS_KEY, answerMessage, readItems, type Decision } from "../shared/items";
+import { PRS_KEY } from "../shared/pull-requests";
 import { removeItemsRpc } from "../shared/rpc";
 import { defaultSettings, isOrchestratorWorkspace, settingsDefinition } from "../shared/settings";
 import { DecisionCard } from "./decision-card";
+import { PullRequests } from "./pull-requests";
 import { elapsed, errorText } from "./format";
 import { messages } from "./i18n";
 import { Card, Muted, Section } from "./ui";
 
-type Navigation = PluginWorkspacePanelProps["navigation"];
-
-/** Workspace statuses that mean a child workspace is waiting on someone. */
-const STUCK = new Set(["needs_input", "failed", "attention"]);
 
 const hasItems = (value: unknown) => Array.isArray(value) && value.length > 0;
 
@@ -40,12 +37,12 @@ function useMinuteTick() {
 }
 
 /** The decisions and updates one orchestrator agent keeps in its metadata. */
-function AgentItems({ theme, agentRef, showTitle }: { theme: PluginTheme; agentRef: AgentRef; showTitle: boolean }) {
+function AgentItems({ theme, agentRef }: { theme: PluginTheme; agentRef: AgentRef }) {
   const { t } = useTranslation(messages);
   const paseo = usePaseo();
   const toast = useToast();
   const removeItems = useRpc(removeItemsRpc);
-  const agent = useAgent(agentRef, (a) => ({ id: a.id, title: a.title, raw: a.metadata[ITEMS_KEY] }));
+  const agent = useAgent(agentRef, (a) => ({ raw: a.metadata[ITEMS_KEY] }));
   if (!agent) return null;
 
   const items = readItems(agent.raw);
@@ -78,7 +75,6 @@ function AgentItems({ theme, agentRef, showTitle }: { theme: PluginTheme; agentR
 
   return (
     <View>
-      {showTitle ? <Text style={{ color: c.foreground, fontWeight: "600", marginBottom: 10 }}>{agent.title ?? agent.id}</Text> : null}
       <Section theme={theme} title={t("waiting", { count: decisions.length })} warn={decisions.length > 0}>
         {decisions.length === 0 ? <Muted theme={theme}>{t("nothingPending")}</Muted> : null}
         {decisions.map((decision) => (
@@ -103,31 +99,21 @@ function AgentItems({ theme, agentRef, showTitle }: { theme: PluginTheme; agentR
   );
 }
 
-function ChildWorkspace({ theme, workspaceRef, navigation }: { theme: PluginTheme; workspaceRef: WorkspaceRef; navigation: Navigation }) {
-  const workspace = useWorkspace(workspaceRef, (w) => ({
-    id: w.id,
-    name: w.name,
-    status: w.status,
-    label: w.indicatorLabel,
-    since: w.statusEnteredAt,
-  }));
-  if (!workspace) return null;
-  const c = theme.colors;
-  const color = workspace.status === "failed" ? c.statusDanger : STUCK.has(workspace.status) ? c.statusWarning : c.foregroundMuted;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() => navigation?.openWorkspace({ workspaceId: workspace.id })}
-      style={{ paddingVertical: 4 }}
-    >
-      <Text style={{ color: c.foreground, fontSize: 13 }}>
-        {workspace.name}{" "}
-        <Text style={{ color }}>
-          · {workspace.label ?? workspace.status} {elapsed(workspace.since)}
-        </Text>
-      </Text>
-    </Pressable>
-  );
+const hasContent = (metadata: Readonly<Record<string, unknown>>) => hasItems(metadata[ITEMS_KEY]) || hasItems(metadata[PRS_KEY]);
+
+/**
+ * The agent the tab follows: the one in focus when it belongs to this workspace, otherwise the
+ * workspace's most recently active agent with decisions, updates or pull requests.
+ */
+function useShownAgent(workspaceId: string, active: boolean): AgentRef | undefined {
+  // ponytail: Paseo exposes the focused composer but not its agent id, so the agent is found by its
+  // metadata, which holds this plugin's unique item and PR ids. Use an agent id once the SDK adds one.
+  const focused = useComposers({ focused: true }).find((composer) => composer.context === "agent");
+  const focusedKey = focused ? JSON.stringify(focused.agent.metadata) : null;
+  const inWorkspace = (a: { workspaceId: string; background: boolean }) => active && a.workspaceId === workspaceId && !a.background;
+  const [match] = useAgents({ where: (a) => inWorkspace(a) && focusedKey !== null && JSON.stringify(a.metadata) === focusedKey });
+  const [latest] = useAgents({ where: (a) => inWorkspace(a) && hasContent(a.metadata), orderBy: ["lastActivityAt", "desc"] });
+  return match ?? latest;
 }
 
 /** The "Orchestrator" Explorer tab. Shows content only in orchestrator workspaces. */
@@ -139,14 +125,7 @@ export function OrchestratorPanel({ theme, workspaceId, navigation }: PluginWork
   const name = useWorkspace(workspaceId, (w) => w.name);
   const active = isOrchestratorWorkspace(name, workspacePrefix);
 
-  const agents = useAgents({
-    where: (a) => active && a.workspaceId === workspaceId && !a.background && hasItems(a.metadata[ITEMS_KEY]),
-    orderBy: ["lastActivityAt", "desc"],
-  });
-  const children = useWorkspaces({ where: (w) => active && w.parentWorkspace?.id === workspaceId && !w.archivingAt });
-  const stuck = useWorkspaces({
-    where: (w) => active && w.parentWorkspace?.id === workspaceId && !w.archivingAt && STUCK.has(w.status),
-  });
+  const agent = useShownAgent(workspaceId, active);
   const c = theme.colors;
 
   if (settings.status === "loading" || settings.status === "error") {
@@ -169,24 +148,8 @@ export function OrchestratorPanel({ theme, workspaceId, navigation }: PluginWork
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} contentContainerStyle={{ padding: 16 }}>
       <Text style={{ color: c.foreground, fontWeight: "700", fontSize: 15, marginBottom: 14 }}>{name}</Text>
-      {agents.length === 0 ? (
-        <AgentItemsEmpty theme={theme} />
-      ) : (
-        agents.map((ref) => <AgentItems key={ref.key} theme={theme} agentRef={ref} showTitle={agents.length > 1} />)
-      )}
-      {stuck.length > 0 ? (
-        <Section theme={theme} title={t("stuck", { count: stuck.length })} warn>
-          {stuck.map((ref) => (
-            <ChildWorkspace key={ref.key} theme={theme} workspaceRef={ref} navigation={navigation} />
-          ))}
-        </Section>
-      ) : null}
-      <Section theme={theme} title={t("children", { count: children.length })}>
-        {children.length === 0 ? <Muted theme={theme}>{t("noChildren")}</Muted> : null}
-        {children.map((ref) => (
-          <ChildWorkspace key={ref.key} theme={theme} workspaceRef={ref} navigation={navigation} />
-        ))}
-      </Section>
+      <PullRequests key={agent?.key} theme={theme} agentRef={agent} workspaceId={workspaceId} navigation={navigation} />
+      {agent ? <AgentItems key={agent.key} theme={theme} agentRef={agent} /> : <AgentItemsEmpty theme={theme} />}
     </ScrollView>
   );
 }
