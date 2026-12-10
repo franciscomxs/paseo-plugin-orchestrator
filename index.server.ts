@@ -47,8 +47,16 @@ export default function contribute(server: PluginServerContext) {
       if (!isOrchestratorWorkspace(workspace?.name, workspacePrefix)) return undefined;
       monitor.watch(paseo, request.agentId);
       // The agent's own id in its metadata lets the panel recognize it when its composer is in focus.
-      const metadata = { ...request.metadata, [AGENT_ID_KEY]: request.agentId };
-      return { ...request, metadata, tools: [...request.tools, ...tools] };
+      // This hook may not change metadata, so it is written once the open is under way.
+      if (request.metadata[AGENT_ID_KEY] !== request.agentId) {
+        setTimeout(() => {
+          paseo.agents
+            .ref(request.agentId)
+            .setMetadata({ [AGENT_ID_KEY]: request.agentId })
+            .catch((error) => console.error("[orchestrator] could not store the agent id:", error));
+        }, 1_000);
+      }
+      return { ...request, tools: [...request.tools, ...tools] };
     } catch (error) {
       console.error("[orchestrator] skipped panel tools:", error);
       return undefined;

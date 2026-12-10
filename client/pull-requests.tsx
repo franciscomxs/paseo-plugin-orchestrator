@@ -5,6 +5,7 @@ import {
   type WorkspaceRef,
   openExternalUrl,
   useAgent,
+  useAgents,
   useRpc,
   useTranslation,
   useWorkspace,
@@ -75,19 +76,21 @@ function Tag({ label, color, icon, onPress }: { label: string; color: string; ic
   );
 }
 
-/** One row: CI icon, title and subtitle, then tags and links on the right. */
+/** One row: CI icon, then title, subtitle and a line of tags and links, so it fits a narrow Explorer. */
 function Row({ theme, first, icon, title, subtitle, children }: { theme: PluginTheme; first: boolean; icon: { name: string; color: string }; title: ReactNode; subtitle: ReactNode; children: ReactNode }) {
   const c = theme.colors;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 7, borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
-      <Icon name={icon.name} size={14} color={icon.color} />
+    <View style={{ flexDirection: "row", gap: 8, paddingVertical: 8, borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
+      <View style={{ paddingTop: 2 }}>
+        <Icon name={icon.name} size={14} color={icon.color} />
+      </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={1} style={{ fontSize: 13, color: c.foregroundMuted }}>
+        <Text numberOfLines={2} style={{ fontSize: 13, color: c.foregroundMuted }}>
           {title}
         </Text>
         {subtitle}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 5 }}>{children}</View>
       </View>
-      {children}
     </View>
   );
 }
@@ -100,7 +103,7 @@ function WorkspaceLine({ theme, workspaceRef, lead }: { theme: PluginTheme; work
   const color = workspace.status === "failed" ? c.statusDanger : STUCK.has(workspace.status) ? c.statusWarning : c.foregroundMuted;
   const parts = [lead ?? workspace.name, `${workspace.label ?? workspace.status} ${elapsed(workspace.since)}`.trim()];
   return (
-    <Text numberOfLines={1} style={{ fontSize: 11, color, marginTop: 2 }}>
+    <Text numberOfLines={2} style={{ fontSize: 11, color, marginTop: 2 }}>
       {parts.join(" · ")}
     </Text>
   );
@@ -125,7 +128,7 @@ function PrRow({ theme, pr, first, workspace, navigation }: { theme: PluginTheme
           <Text style={{ color: c.foreground }}>
             {pr.repo} #{pr.number}
           </Text>
-          {pr.title ? `  ${pr.title}` : ""}
+          {pr.title ? ` ${pr.title}` : ""}
         </>
       }
       subtitle={workspace ? <WorkspaceLine theme={theme} workspaceRef={workspace} /> : null}
@@ -177,10 +180,13 @@ export function PullRequests({
   const raw = useAgent(agentRef ?? "", (a) => a.metadata[PRS_KEY]);
   const prs = readPrs(raw);
   const agentId = agentRef?.id;
-  // The live workspaces the followed agent created (or, without a recorded creator, this workspace's
-  // children), grouped by branch to link each PR to its workspace.
+  // Workspaces created by another agent that is still in this workspace belong to that agent's list.
+  const others = useAgents({ where: (a) => a.workspaceId === workspaceId && !a.background && a.id !== agentId });
+  const otherAgents = new Set(others.map((ref) => ref.id));
+  // This workspace's live children, minus those another live agent here created; grouped by branch
+  // to link each PR to its workspace.
   const byBranch = useWorkspaces({
-    where: (w) => !w.archivingAt && (w.parentAgent && agentId ? w.parentAgent.id === agentId : w.parentWorkspace?.id === workspaceId),
+    where: (w) => !w.archivingAt && w.parentWorkspace?.id === workspaceId && !(w.parentAgent && otherAgents.has(w.parentAgent.id)),
     orderBy: ["createdAt", "asc"],
     groupBy: (w) => w.branch ?? NO_BRANCH,
   });

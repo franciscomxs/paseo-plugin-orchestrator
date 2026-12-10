@@ -14,7 +14,7 @@ waiting for you, and the news worth reading. Nothing waits for hours unnoticed.
 
 - **Orchestrator tab** in the Explorer, next to Files and Changes, with these sections:
   - **Following:** which agent the tab shows: the agent in focus, or the most recently active one.
-  - **Pull requests:** pinned at the top, one row per PR of the workspaces that agent created, found
+  - **Pull requests:** pinned at the top, one row per PR of the orchestrator's workspaces, found
     by each workspace's branch with no action from the agent: a CI icon, the title, one colored status
     (changes requested, unresolved comments, approved, open, draft, merged or closed) checked on
     GitHub by the plugin itself, and links to the PR and to the workspace that implements it. Under
@@ -140,8 +140,8 @@ offering answer buttons, even if removing it fails.
 - Automatic pull request checks cover agents the plugin has seen since the daemon started (an
   orchestrator agent opening, a PR tool call, or the tab opening). After a daemon restart, statuses
   resume once the orchestrator is used again or you open the tab.
-- With several agents in one orchestrator workspace, the tab follows the agent in focus and lists
-  only the workspaces that agent created. An agent opened before the plugin was installed is
+- With several agents in one orchestrator workspace, the tab follows the agent in focus. A workspace
+  created by another agent that is still in the workspace shows only while that agent is followed. An agent opened before the plugin was installed is
   recognized once Paseo reopens it, which happens before its next prompt.
 - Comments count unresolved review threads (up to 100 per PR); plain conversation comments are not
   counted. Without required reviews, approval and changes requested come from each reviewer's
