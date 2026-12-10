@@ -1,0 +1,7 @@
+{
+  "id": "paseo-plugin-orchestrator",
+  "name": "Orchestrator panel",
+  "requirements": {
+    "paseo": ">=0.17.5"
+  }
+}

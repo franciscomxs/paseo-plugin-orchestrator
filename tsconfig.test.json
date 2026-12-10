@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["react", "node"] },
+  "include": ["test/**/*.ts", "shared/**/*.ts", "server/**/*.ts"],
+  "exclude": ["node_modules"]
+}
