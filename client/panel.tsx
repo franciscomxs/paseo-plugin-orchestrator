@@ -161,8 +161,8 @@ export function OrchestratorPanel({ theme, workspaceId, navigation }: PluginWork
     <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} contentContainerStyle={{ padding: 16 }}>
       <Text style={{ color: c.foreground, fontWeight: "700", fontSize: 15, marginBottom: 14 }}>{name}</Text>
       {agent ? <Following theme={theme} agentRef={agent} focused={focused} /> : null}
-      <PullRequests key={agent?.key} theme={theme} agentRef={agent} workspaceId={workspaceId} navigation={navigation} />
-      {agent ? <AgentItems key={agent.key} theme={theme} agentRef={agent} /> : <AgentItemsEmpty theme={theme} />}
+      <PullRequests key={`prs:${agent?.key ?? "none"}`} theme={theme} agentRef={agent} workspaceId={workspaceId} navigation={navigation} />
+      {agent ? <AgentItems key={`items:${agent.key}`} theme={theme} agentRef={agent} /> : <AgentItemsEmpty theme={theme} />}
     </ScrollView>
   );
 }
