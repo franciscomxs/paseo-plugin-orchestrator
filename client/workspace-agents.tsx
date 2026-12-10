@@ -25,7 +25,7 @@ function AgentReader({ agentRef, onChange }: { agentRef: AgentRef; onChange(cont
  * each agent keeps its own decisions, updates and pull requests. `readers` must be rendered.
  */
 export function useWorkspaceAgents(workspaceId: string, active: boolean): { agents: readonly AgentRef[]; contents: AgentContent[]; readers: ReactNode } {
-  const agents = useAgents({ where: (a) => active && a.workspaceId === workspaceId && !a.background, orderBy: ["lastActivityAt", "desc"] });
+  const agents = useAgents({ where: (a) => active && a.workspaceId === workspaceId && !a.background, orderBy: ["createdAt", "asc"] });
   const [byAgent, setByAgent] = useState<Record<string, AgentContent>>({});
   const update = useCallback(
     (agentId: string) => (content: AgentContent | null) =>

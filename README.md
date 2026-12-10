@@ -139,6 +139,9 @@ offering answer buttons, even if removing it fails.
   resume once the orchestrator is used again or you open the tab.
 - The tab is per workspace: with several agents in one orchestrator workspace, it shows the pull
   requests, decisions and updates of all of them, and each answer goes to the agent that asked.
+- Checks go to GitHub one at a time, a PR checked in the last 2 minutes is not asked again, and a
+  GitHub rate limit pauses checks for 10 minutes. The warning icon on a row means the status may be
+  out of date: the last check failed and none succeeded in the past 15 minutes.
 - Comments count unresolved review threads (up to 100 per PR); plain conversation comments are not
   counted. Without required reviews, approval and changes requested come from each reviewer's
   latest review.

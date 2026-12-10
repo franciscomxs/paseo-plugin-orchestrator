@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { AgentToolContext, AgentToolDefinition } from "@getpaseo/plugin/server";
 import { ITEMS_KEY, MAX_DECISIONS, MAX_UPDATES, answerMessage, readItems, type Decision, type Item, type Update } from "../shared/items";
 import { compilePatterns, invalidPatterns, isOrchestratorWorkspace, isStillWorkingNotice } from "../shared/settings";
-import { PRS_KEY, addDiscovered, linkWorkspaces, mergePrs, parsePrRef, parseRemote, readPrs, type TrackedPr } from "../shared/pull-requests";
+import { PRS_KEY, STALE_AFTER_MS, addDiscovered, isStale, linkWorkspaces, mergePrs, parsePrRef, parseRemote, readPrs, type TrackedPr } from "../shared/pull-requests";
 import { fetchPullRequest, findPullRequest, toSnapshot, type RawPullRequest } from "../server/github";
 import { appendUpdate, createItemTools, validateDecision } from "../server/item-tools";
 import { ListStore, type Paseo } from "../server/list-store";
@@ -275,7 +275,7 @@ test("refreshes of one agent run in order, so a slow early answer cannot overwri
     assert.ok(answer);
     await new Promise((resolve) => setTimeout(resolve, answer.delay));
     return answer.snapshot;
-  } });
+  } }, 0);
   await Promise.all([monitor.refresh(paseo, "a"), monitor.refresh(paseo, "a")]);
   assert.equal(prs()[0]?.status, "approved");
 });
@@ -325,4 +325,32 @@ test("the workspace list order does not depend on the order of the agents", () =
   const order = (lists: TrackedPr[][]) => mergePrs(lists).map((pr) => pr.id);
   assert.deepEqual(order([a, b]), ["acme/api#3", "acme/api#12", "acme/web#9"]);
   assert.deepEqual(order([b, a]), order([a, b]));
+});
+
+test("a rate limit pauses checks instead of failing every pull request, and recent checks are not repeated", async () => {
+  const { paseo, prs } = fakePaseo([tracked(1), tracked(2), tracked(3)], PRS_KEY);
+  const store = new ListStore<TrackedPr>(PRS_KEY, readPrs);
+  let calls = 0;
+  const monitor = new PrMonitor(store, {
+    find: async () => null,
+    fetch: async () => {
+      calls += 1;
+      if (calls === 2) throw new Error("gh: API rate limit already exceeded for user ID 1.");
+      return toSnapshot(rawPr());
+    },
+  });
+  await monitor.refresh(paseo, "a");
+  assert.equal(calls, 2);
+  assert.deepEqual(prs().map((pr) => pr.status), ["open", undefined, undefined]);
+  assert.equal(await monitor.refresh(paseo, "a"), 0);
+  assert.equal(calls, 2);
+});
+
+test("a failed check shows only once the last good status is old", () => {
+  const now = Date.parse("2026-01-01T12:00:00Z");
+  const at = (ms: number) => new Date(now - ms).toISOString();
+  assert.equal(isStale({ error: "x", checkedAt: at(60_000) }, now), false);
+  assert.equal(isStale({ error: "x", checkedAt: at(STALE_AFTER_MS + 1) }, now), true);
+  assert.equal(isStale({ error: "x" }, now), true);
+  assert.equal(isStale({ checkedAt: at(STALE_AFTER_MS * 4) }, now), false);
 });

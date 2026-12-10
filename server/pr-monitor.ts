@@ -8,6 +8,13 @@ export interface GitHub {
   find: (repo: Parameters<typeof findPullRequest>[0], branch: string) => Promise<number | null>;
 }
 
+/** GitHub's rate limits are per user and shared with every other `gh` call on the machine. */
+const isRateLimit = (error: unknown) => error instanceof Error && /rate limit/i.test(error.message);
+/** After hitting a rate limit, no call to GitHub for this long. */
+const RATE_LIMIT_PAUSE_MS = 10 * 60_000;
+/** A workspace whose branch had no pull request is looked up again only after this long. */
+const LOOKUP_AGAIN_MS = 10 * 60_000;
+
 const gh: GitHub = { fetch: (ref) => fetchPullRequest(ref), find: (repo, branch) => findPullRequest(repo, branch) };
 
 /**
@@ -26,10 +33,15 @@ export class PrMonitor {
   private timer: ReturnType<typeof setInterval> | null = null;
   /** The last refresh per agent; refreshes of one agent run one after another, so a late answer never overwrites a newer one. */
   private readonly refreshes = new Map<string, Promise<number>>();
+  /** Workspace → when its branch last had no pull request. */
+  private readonly emptyLookups = new Map<string, number>();
+  private pausedUntil = 0;
 
   constructor(
     private readonly store: ListStore<TrackedPr>,
     private readonly github: GitHub = gh,
+    /** A pull request checked more recently than this is not asked again; the panel and the timer both trigger checks. */
+    private readonly recheckAfterMs = 2 * 60_000,
   ) {}
 
   watch(paseo: Paseo, agentId: string, workspaceIds?: readonly string[]) {
@@ -49,9 +61,16 @@ export class PrMonitor {
   }
 
   private async checkAll(paseo: Paseo, agentId: string): Promise<number> {
+    if (Date.now() < this.pausedUntil) return 0;
     await this.discover(paseo, agentId);
     const tracked = await this.store.list(paseo, agentId);
-    const results = new Map(await Promise.all(tracked.map(async (pr) => [pr.id, await this.check(pr)] as const)));
+    const due = tracked.filter((pr) => !pr.checkedAt || Date.now() - Date.parse(pr.checkedAt) >= this.recheckAfterMs);
+    // One call at a time: parallel calls trip GitHub's secondary rate limits.
+    const results = new Map<string, PrSnapshot | Error>();
+    for (const pr of due) {
+      if (Date.now() < this.pausedUntil) break;
+      results.set(pr.id, await this.check(pr));
+    }
     // Merge by id, so a PR tracked or untracked while GitHub answered is kept as it is now.
     await this.store.mutate(paseo, agentId, (current) => ({
       entries: current.map((pr) => {
@@ -60,7 +79,7 @@ export class PrMonitor {
       }),
       result: null,
     }));
-    return tracked.length;
+    return results.size;
   }
 
   /** Re-arms the timer; 0 minutes stops it. */
@@ -91,8 +110,14 @@ export class PrMonitor {
     if (workspaceIds.length === 0) return;
     const tracked = await this.store.list(paseo, agentId);
     const linked = new Set(tracked.flatMap((pr) => (pr.workspaceId ? [pr.workspaceId] : [])));
-    const found = await Promise.all(workspaceIds.filter((id) => !linked.has(id)).map((id) => this.findFor(paseo, id)));
-    const prs = found.flatMap((pr) => (pr ? [pr] : []));
+    const prs: TrackedPr[] = [];
+    for (const id of workspaceIds) {
+      if (linked.has(id) || Date.now() < this.pausedUntil) continue;
+      if (Date.now() - (this.emptyLookups.get(id) ?? 0) < LOOKUP_AGAIN_MS) continue;
+      const pr = await this.findFor(paseo, id);
+      if (pr) prs.push(pr);
+      else this.emptyLookups.set(id, Date.now());
+    }
     if (prs.length > 0) await this.store.mutate(paseo, agentId, (current) => ({ entries: addDiscovered(current, prs), result: null }));
   }
 
@@ -108,6 +133,7 @@ export class PrMonitor {
       const ref = { ...repo, number };
       return { id: prId(ref), url: prUrl(ref), ...ref, workspaceId };
     } catch (error) {
+      this.noteRateLimit(error);
       console.error(`[orchestrator] pull request lookup failed for workspace ${workspaceId}:`, error);
       return null;
     }
@@ -117,8 +143,15 @@ export class PrMonitor {
     try {
       return await this.github.fetch(pr);
     } catch (error) {
+      this.noteRateLimit(error);
       return error instanceof Error ? error : new Error(String(error));
     }
+  }
+
+  private noteRateLimit(error: unknown) {
+    if (!isRateLimit(error)) return;
+    this.pausedUntil = Date.now() + RATE_LIMIT_PAUSE_MS;
+    console.error("[orchestrator] GitHub rate limit reached; pausing pull request checks for 10 minutes.");
   }
 }
 

@@ -11,7 +11,7 @@ import {
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { linkWorkspaces, type CiState, type PrStatus, type TrackedPr } from "../shared/pull-requests";
+import { isStale, linkWorkspaces, type CiState, type PrStatus, type TrackedPr } from "../shared/pull-requests";
 import { refreshPrsRpc } from "../shared/rpc";
 import { elapsed } from "./format";
 import { messages } from "./i18n";
@@ -115,6 +115,7 @@ function PrRow({ theme, pr, first, workspace, navigation }: { theme: PluginTheme
       : pr.status
         ? t(`pr.${pr.status}`)
         : t(pr.error ? "pr.failed" : "pr.unknown");
+  const stale = isStale(pr);
   return (
     <Row
       theme={theme}
@@ -130,7 +131,11 @@ function PrRow({ theme, pr, first, workspace, navigation }: { theme: PluginTheme
       }
       subtitle={workspace ? <WorkspaceLine theme={theme} workspaceRef={workspace} /> : null}
     >
-      {pr.error ? <Icon name="TriangleAlert" size={13} color={c.statusWarning} /> : null}
+      {stale ? (
+        <View accessible accessibilityLabel={t("pr.stale", { error: pr.error ?? "" })}>
+          <Icon name="TriangleAlert" size={13} color={c.statusWarning} />
+        </View>
+      ) : null}
       <Tag label={status} color={pr.error && !pr.status ? c.statusWarning : statusColor(pr.status, c)} />
       <Tag label="PR" icon="ExternalLink" color={c.accent} onPress={() => void openExternalUrl(pr.url)} />
       {workspace ? (
@@ -170,7 +175,7 @@ export function PullRequests({
 }: {
   theme: PluginTheme;
   prs: TrackedPr[];
-  /** The workspace's agents, most recently active first; the first one stores what the plugin finds. */
+  /** The workspace's agents, oldest first; the oldest stores what the plugin finds, so it never changes hands. */
   agentIds: readonly string[];
   workspaceId: string;
   navigation: Navigation;
@@ -194,7 +199,7 @@ export function PullRequests({
 
   const agents = agentIds.join(",");
 
-  // Checks right away when the tab opens or the workspaces change. The most recently active agent
+  // Checks right away when the tab opens or the workspaces change. The oldest agent
   // stores the PRs found on workspace branches; every agent's tracked PRs are checked. The server
   // keeps checking on its timer, including after a daemon restart.
   useEffect(() => {

@@ -91,11 +91,20 @@ export function mergePrs(lists: readonly (readonly TrackedPr[])[]): TrackedPr[] 
   const merged = new Map<string, TrackedPr>();
   for (const pr of lists.flat()) {
     const seen = merged.get(pr.id);
-    const newer = !seen || (pr.checkedAt ?? "") > (seen.checkedAt ?? "") ? pr : seen;
+    // Newest successful check wins; on a tie, the copy without an error.
+    const newer = !seen || (pr.checkedAt ?? "") > (seen.checkedAt ?? "") || (pr.checkedAt === seen.checkedAt && !pr.error) ? pr : seen;
     merged.set(pr.id, { ...newer, workspaceId: newer.workspaceId ?? seen?.workspaceId ?? pr.workspaceId });
   }
   // Sorted by repository, then number, so the order never depends on which agent was active last.
   return [...merged.values()].sort((a, b) => `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`) || a.number - b.number);
+}
+
+/** A failed check matters once the status shown is this old: a single failure stays quiet. */
+export const STALE_AFTER_MS = 15 * 60_000;
+
+/** True when the status shown may be out of date: the last check failed and no check succeeded recently. */
+export function isStale(pr: Pick<TrackedPr, "error" | "checkedAt">, now = Date.now()): boolean {
+  return !!pr.error && (!pr.checkedAt || now - Date.parse(pr.checkedAt) > STALE_AFTER_MS);
 }
 
 export const prId = ({ owner, repo, number }: PrRef) => `${owner}/${repo}#${number}`;
