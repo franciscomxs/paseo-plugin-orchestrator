@@ -318,3 +318,11 @@ test("the workspace list keeps each PR once, the most recently checked copy, wit
     ["acme/api#8", undefined, undefined],
   ]);
 });
+
+test("the workspace list order does not depend on the order of the agents", () => {
+  const a = [{ ...tracked(9), repo: "web", id: "acme/web#9" }, tracked(12)];
+  const b = [tracked(3)];
+  const order = (lists: TrackedPr[][]) => mergePrs(lists).map((pr) => pr.id);
+  assert.deepEqual(order([a, b]), ["acme/api#3", "acme/api#12", "acme/web#9"]);
+  assert.deepEqual(order([b, a]), order([a, b]));
+});

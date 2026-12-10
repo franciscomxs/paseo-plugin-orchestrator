@@ -85,7 +85,7 @@ export function addDiscovered(current: readonly TrackedPr[], found: readonly Tra
 
 /**
  * One list for a workspace from the lists of its agents: each pull request once, with the most
- * recently checked copy and any workspace link one of the copies has.
+ * recently checked copy and any workspace link one of the copies has, in a stable order.
  */
 export function mergePrs(lists: readonly (readonly TrackedPr[])[]): TrackedPr[] {
   const merged = new Map<string, TrackedPr>();
@@ -94,7 +94,8 @@ export function mergePrs(lists: readonly (readonly TrackedPr[])[]): TrackedPr[] 
     const newer = !seen || (pr.checkedAt ?? "") > (seen.checkedAt ?? "") ? pr : seen;
     merged.set(pr.id, { ...newer, workspaceId: newer.workspaceId ?? seen?.workspaceId ?? pr.workspaceId });
   }
-  return [...merged.values()];
+  // Sorted by repository, then number, so the order never depends on which agent was active last.
+  return [...merged.values()].sort((a, b) => `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`) || a.number - b.number);
 }
 
 export const prId = ({ owner, repo, number }: PrRef) => `${owner}/${repo}#${number}`;
