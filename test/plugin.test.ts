@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { AgentToolContext, AgentToolDefinition } from "@getpaseo/plugin/server";
 import { ITEMS_KEY, MAX_DECISIONS, MAX_UPDATES, answerMessage, readItems, type Decision, type Item, type Update } from "../shared/items";
 import { compilePatterns, invalidPatterns, isOrchestratorWorkspace, isStillWorkingNotice } from "../shared/settings";
-import { PRS_KEY, addDiscovered, linkWorkspaces, parsePrRef, parseRemote, readPrs, type TrackedPr } from "../shared/pull-requests";
+import { PRS_KEY, addDiscovered, linkWorkspaces, mergePrs, parsePrRef, parseRemote, readPrs, type TrackedPr } from "../shared/pull-requests";
 import { fetchPullRequest, findPullRequest, toSnapshot, type RawPullRequest } from "../server/github";
 import { appendUpdate, createItemTools, validateDecision } from "../server/item-tools";
 import { ListStore, type Paseo } from "../server/list-store";
@@ -307,4 +307,14 @@ test("findPullRequest asks for the newest PR of the branch and returns null when
   assert.deepEqual(args.slice(-2), ["-f", "branch=feat/x"]);
   const none = async () => ({ stdout: JSON.stringify({ data: { repository: { pullRequests: { nodes: [] } } } }) });
   assert.equal(await findPullRequest({ owner: "acme", repo: "api" }, "feat/x", none), null);
+});
+
+test("the workspace list keeps each PR once, the most recently checked copy, with any workspace link", () => {
+  const old = { ...tracked(7), status: "open" as const, checkedAt: "2026-01-01T00:00:00Z", workspaceId: "w7" };
+  const fresh = { ...tracked(7), status: "approved" as const, checkedAt: "2026-01-02T00:00:00Z" };
+  const merged = mergePrs([[old, tracked(8)], [fresh]]);
+  assert.deepEqual(merged.map((pr) => [pr.id, pr.status, pr.workspaceId]), [
+    ["acme/api#7", "approved", "w7"],
+    ["acme/api#8", undefined, undefined],
+  ]);
 });

@@ -1,10 +1,8 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
-  type AgentRef,
   type PluginWorkspacePanelProps,
   type WorkspaceRef,
   openExternalUrl,
-  useAgent,
   useRpc,
   useTranslation,
   useWorkspace,
@@ -13,7 +11,7 @@ import {
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { PRS_KEY, linkWorkspaces, readPrs, type CiState, type PrStatus, type TrackedPr } from "../shared/pull-requests";
+import { linkWorkspaces, type CiState, type PrStatus, type TrackedPr } from "../shared/pull-requests";
 import { refreshPrsRpc } from "../shared/rpc";
 import { elapsed } from "./format";
 import { messages } from "./i18n";
@@ -160,25 +158,25 @@ function WorkspaceRow({ theme, workspaceRef, first, navigation }: { theme: Plugi
 }
 
 /**
- * The pinned list: one row per pull request of the followed agent, with links to the PR and to the
- * workspace that implements it, then the agent's workspaces that have no pull request yet.
+ * The pinned list: one row per pull request of the workspace, with links to the PR and to the
+ * workspace that implements it, then the child workspaces that have no pull request yet.
  */
 export function PullRequests({
   theme,
-  agentRef,
+  prs,
+  agentIds,
   workspaceId,
   navigation,
 }: {
   theme: PluginTheme;
-  agentRef: AgentRef | undefined;
+  prs: TrackedPr[];
+  /** The workspace's agents, most recently active first; the first one stores what the plugin finds. */
+  agentIds: readonly string[];
   workspaceId: string;
   navigation: Navigation;
 }) {
   const { t } = useTranslation(messages);
   const refreshPrs = useRpc(refreshPrsRpc);
-  const raw = useAgent(agentRef ?? "", (a) => a.metadata[PRS_KEY]);
-  const prs = readPrs(raw);
-  const agentId = agentRef?.id;
   // This workspace's live children, grouped by branch to link each PR to its workspace.
   const byBranch = useWorkspaces({
     where: (w) => !w.archivingAt && w.parentWorkspace?.id === workspaceId,
@@ -194,11 +192,18 @@ export function PullRequests({
   const c = theme.colors;
   const workspaceIds = children.map((child) => child.id).join(",");
 
-  // Checks right away when the tab opens or the agent's workspaces change; the server also finds the
-  // PR of each workspace's branch, and keeps checking on its timer, including after a daemon restart.
+  const agents = agentIds.join(",");
+
+  // Checks right away when the tab opens or the workspaces change. The most recently active agent
+  // stores the PRs found on workspace branches; every agent's tracked PRs are checked. The server
+  // keeps checking on its timer, including after a daemon restart.
   useEffect(() => {
-    if (agentId) refreshPrs({ agentId, workspaceIds: workspaceIds ? workspaceIds.split(",") : [] }).catch(() => undefined);
-  }, [agentId, workspaceIds]);
+    const ids = agents ? agents.split(",") : [];
+    ids.forEach((agentId, index) => {
+      const found = index === 0 && workspaceIds ? workspaceIds.split(",") : [];
+      refreshPrs({ agentId, workspaceIds: found }).catch(() => undefined);
+    });
+  }, [agents, workspaceIds]);
 
   if (prs.length === 0 && withoutPr.length === 0) return null;
   return (

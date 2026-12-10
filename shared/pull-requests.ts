@@ -83,6 +83,20 @@ export function addDiscovered(current: readonly TrackedPr[], found: readonly Tra
   return changed ? next : null;
 }
 
+/**
+ * One list for a workspace from the lists of its agents: each pull request once, with the most
+ * recently checked copy and any workspace link one of the copies has.
+ */
+export function mergePrs(lists: readonly (readonly TrackedPr[])[]): TrackedPr[] {
+  const merged = new Map<string, TrackedPr>();
+  for (const pr of lists.flat()) {
+    const seen = merged.get(pr.id);
+    const newer = !seen || (pr.checkedAt ?? "") > (seen.checkedAt ?? "") ? pr : seen;
+    merged.set(pr.id, { ...newer, workspaceId: newer.workspaceId ?? seen?.workspaceId ?? pr.workspaceId });
+  }
+  return [...merged.values()];
+}
+
 export const prId = ({ owner, repo, number }: PrRef) => `${owner}/${repo}#${number}`;
 export const prUrl = ({ owner, repo, number }: PrRef) => `https://github.com/${owner}/${repo}/pull/${number}`;
 

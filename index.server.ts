@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { AGENT_ID_KEY, ITEMS_KEY, readItems, type Item } from "./shared/items";
+import { ITEMS_KEY, readItems, type Item } from "./shared/items";
 import { PRS_KEY, readPrs, type TrackedPr } from "./shared/pull-requests";
 import { refreshPrsRpc, removeItemsRpc } from "./shared/rpc";
 import { defaultSettings, isOrchestratorWorkspace, settingsDefinition } from "./shared/settings";
@@ -46,16 +46,6 @@ export default function contribute(server: PluginServerContext) {
       const workspace = await paseo.workspaces.ref(request.workspaceId).refresh();
       if (!isOrchestratorWorkspace(workspace?.name, workspacePrefix)) return undefined;
       monitor.watch(paseo, request.agentId);
-      // The agent's own id in its metadata lets the panel recognize it when its composer is in focus.
-      // This hook may not change metadata, so it is written once the open is under way.
-      if (request.metadata[AGENT_ID_KEY] !== request.agentId) {
-        setTimeout(() => {
-          paseo.agents
-            .ref(request.agentId)
-            .setMetadata({ [AGENT_ID_KEY]: request.agentId })
-            .catch((error) => console.error("[orchestrator] could not store the agent id:", error));
-        }, 1_000);
-      }
       return { ...request, tools: [...request.tools, ...tools] };
     } catch (error) {
       console.error("[orchestrator] skipped panel tools:", error);

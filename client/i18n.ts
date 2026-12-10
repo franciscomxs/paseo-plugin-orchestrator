@@ -5,8 +5,6 @@ export const messages = defineTranslations({
   resources: {
     en: {
       panelTitle: "Orchestrator",
-      followingFocused: "Following {{agent}} · the agent in focus",
-      followingLatest: "Following {{agent}} · the most recently active",
       settingsTitle: "Orchestrator",
       notOrchestrator: 'This tab shows content only in workspaces whose name starts with "{{prefix}}".',
       waiting: "Waiting for you ({{count}})",
@@ -63,8 +61,6 @@ export const messages = defineTranslations({
     },
     "pt-BR": {
       panelTitle: "Orquestrador",
-      followingFocused: "Seguindo {{agent}} · o agente em destaque",
-      followingLatest: "Seguindo {{agent}} · o mais recente",
       settingsTitle: "Orquestrador",
       notOrchestrator: 'Esta aba só mostra conteúdo em workspaces cujo nome começa com "{{prefix}}".',
       waiting: "Aguarda você ({{count}})",

@@ -13,7 +13,6 @@ waiting for you, and the news worth reading. Nothing waits for hours unnoticed.
 ## What it does
 
 - **Orchestrator tab** in the Explorer, next to Files and Changes, with these sections:
-  - **Following:** which agent the tab shows: the agent in focus, or the most recently active one.
   - **Pull requests:** pinned at the top, one row per PR of the orchestrator's workspaces, found
     by each workspace's branch with no action from the agent: a CI icon, the title, one colored status
     (changes requested, unresolved comments, approved, open, draft, merged or closed) checked on
@@ -128,8 +127,6 @@ offering answer buttons, even if removing it fails.
   find the pull request of each workspace's branch (from the workspace's git remote) and to read
   title, state, draft flag, reviews, review threads and the CI rollup of each PR. Nothing else
   leaves the machine.
-- To recognize the agent in focus, the plugin stores each orchestrator agent's own id in its
-  metadata, under `orchestrator.agentId`.
 
 ## Known limitations
 
@@ -140,9 +137,8 @@ offering answer buttons, even if removing it fails.
 - Automatic pull request checks cover agents the plugin has seen since the daemon started (an
   orchestrator agent opening, a PR tool call, or the tab opening). After a daemon restart, statuses
   resume once the orchestrator is used again or you open the tab.
-- With several agents in one orchestrator workspace, the tab follows the agent in focus for
-  decisions and updates; the pull request list covers all of the workspace's child workspaces. An agent opened before the plugin was installed is
-  recognized once Paseo reopens it, which happens before its next prompt.
+- The tab is per workspace: with several agents in one orchestrator workspace, it shows the pull
+  requests, decisions and updates of all of them, and each answer goes to the agent that asked.
 - Comments count unresolved review threads (up to 100 per PR); plain conversation comments are not
   counted. Without required reviews, approval and changes requested come from each reviewer's
   latest review.
