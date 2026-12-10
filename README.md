@@ -140,8 +140,8 @@ offering answer buttons, even if removing it fails.
 - Automatic pull request checks cover agents the plugin has seen since the daemon started (an
   orchestrator agent opening, a PR tool call, or the tab opening). After a daemon restart, statuses
   resume once the orchestrator is used again or you open the tab.
-- With several agents in one orchestrator workspace, the tab follows the agent in focus. A workspace
-  created by another agent that is still in the workspace shows only while that agent is followed. An agent opened before the plugin was installed is
+- With several agents in one orchestrator workspace, the tab follows the agent in focus for
+  decisions and updates; the pull request list covers all of the workspace's child workspaces. An agent opened before the plugin was installed is
   recognized once Paseo reopens it, which happens before its next prompt.
 - Comments count unresolved review threads (up to 100 per PR); plain conversation comments are not
   counted. Without required reviews, approval and changes requested come from each reviewer's

@@ -5,7 +5,6 @@ import {
   type WorkspaceRef,
   openExternalUrl,
   useAgent,
-  useAgents,
   useRpc,
   useTranslation,
   useWorkspace,
@@ -180,13 +179,9 @@ export function PullRequests({
   const raw = useAgent(agentRef ?? "", (a) => a.metadata[PRS_KEY]);
   const prs = readPrs(raw);
   const agentId = agentRef?.id;
-  // Workspaces created by another agent that is still in this workspace belong to that agent's list.
-  const others = useAgents({ where: (a) => a.workspaceId === workspaceId && !a.background && a.id !== agentId });
-  const otherAgents = new Set(others.map((ref) => ref.id));
-  // This workspace's live children, minus those another live agent here created; grouped by branch
-  // to link each PR to its workspace.
+  // This workspace's live children, grouped by branch to link each PR to its workspace.
   const byBranch = useWorkspaces({
-    where: (w) => !w.archivingAt && w.parentWorkspace?.id === workspaceId && !(w.parentAgent && otherAgents.has(w.parentAgent.id)),
+    where: (w) => !w.archivingAt && w.parentWorkspace?.id === workspaceId,
     orderBy: ["createdAt", "asc"],
     groupBy: (w) => w.branch ?? NO_BRANCH,
   });
